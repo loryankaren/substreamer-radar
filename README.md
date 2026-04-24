@@ -22,6 +22,14 @@ The design goal is that developers can implement **their own Radar server** for 
 - Upstream project: [ghenry22/substreamer](https://github.com/ghenry22/substreamer).
 - For GitHub to show a proper fork relationship, create the repo via GitHub’s Fork UI.
 
+## Support / Donate
+
+If you find **SubstreamerRadar** useful and want to support ongoing development, you can donate here:
+
+- Boosty: https://boosty.to/loryankaren/donate
+
+> Note: This is a community fork of `ghenry22/substreamer`. If you want to support the upstream project, please consider sponsoring the upstream author as well.
+
 ## Layout
 
 - `client/` — mobile client (Expo/React Native).

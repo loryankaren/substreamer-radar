@@ -1,0 +1,37 @@
+services:
+  music-radar:
+    build: .
+    image: music-radar:local
+    container_name: music-radar
+    user: "1000:1000"
+    environment:
+      - TZ=Etc/UTC
+      - HOME=/data
+      - XDG_CACHE_HOME=/data/.cache
+      - XDG_CONFIG_HOME=/data/.config
+      - RADAR_PORT=8092
+      - RADAR_LIMIT=15
+      - HISTORY_WINDOW=200
+      - CACHE_TTL_SECONDS=1200
+      - SCAN_FULLSCAN_DEFAULT=false
+      - INBOX_DIR=/data/inbox
+      - MUSIC_DIR=/music
+      - DB_PATH=/data/music-radar.sqlite
+      - NAVIDROME_URL=http://navidrome:4533
+      - NAVIDROME_USER=
+      - NAVIDROME_PASSWORD=
+      - JAMENDO_CLIENT_ID=
+      - USER_AGENT=SubstreamerRadar/1.0
+    ports:
+      - "8092:8092"
+    volumes:
+      - ./data:/data
+      - ./music:/music
+    restart: unless-stopped
+    networks:
+      - navidrome_default
+
+networks:
+  navidrome_default:
+    external: true
+

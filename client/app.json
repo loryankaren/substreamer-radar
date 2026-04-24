@@ -1,0 +1,104 @@
+{
+  "expo": {
+    "name": "substreamer",
+    "slug": "substreamer",
+    "version": "8.0.55",
+    "scheme": "substreamer",
+    "platforms": [
+      "android",
+      "ios"
+    ],
+    "orientation": "default",
+    "icon": "./src/assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "com.ghenry22.substream2",
+      "buildNumber": "139",
+      "supportsTablet": true,
+      "infoPlist": {
+        "UIBackgroundModes": [
+          "audio"
+        ],
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true
+        },
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSLocationWhenInUseUsageDescription": "Location access is needed to detect your WiFi network name for automatic offline mode switching."
+      },
+      "entitlements": {
+        "com.apple.developer.networking.wifi-info": true
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./src/assets/adaptive-icon.png",
+        "backgroundColor": "#1D9BF0"
+      },
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+        "POST_NOTIFICATIONS"
+      ],
+      "predictiveBackGestureEnabled": false,
+      "versionCode": 80000139,
+      "package": "com.ghenry22.substream2"
+    },
+    "web": {
+      "favicon": "./src/assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "react-native-bootsplash",
+        {
+          "logo": "./src/assets/splash-logo.svg",
+          "logoWidth": 130,
+          "background": "#1D9BF0"
+        }
+      ],
+      "./plugins/silence-hermes-warning",
+      "./plugins/silence-dev-launcher-warning",
+      "./plugins/dedupe-lc++",
+      "./plugins/fix-jvm-target",
+      "./plugins/large-heap",
+      "./plugins/fresco-race-suppression",
+      "./plugins/set-gradle-version",
+      "expo-sqlite",
+      "./modules/expo-ssl-trust/plugin",
+      "./modules/expo-backup-exclusions/plugin",
+      "./modules/react-native-track-player/plugin",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 29,
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true,
+            "useLegacyPackaging": true,
+            "extraProguardRules": "-keep class expo.modules.** { *; }\n-keep class com.doublesymmetry.** { *; }\n\n# Media3 / ExoPlayer — used by react-native-track-player. Stripping these is the\n# most common cause of release-only crashes when audio playback starts.\n-keep class androidx.media3.** { *; }\n-keep interface androidx.media3.** { *; }\n-dontwarn androidx.media3.**\n\n# OkHttp / Okio — RN networking + Media3 DataSource\n-keep class okhttp3.** { *; }\n-keep interface okhttp3.** { *; }\n-keep class okio.** { *; }\n-dontwarn okhttp3.**\n-dontwarn okio.**\n\n# React Native networking classes accessed reflectively from SslTrustStore.kt\n# via Class.forName(\"com.facebook.react.modules.network.OkHttpClientProvider\")\n-keep class com.facebook.react.modules.network.OkHttpClientProvider { *; }\n-keep class com.facebook.react.modules.network.OkHttpClientFactory { *; }\n-keep interface com.facebook.react.modules.network.OkHttpClientFactory { *; }\n-keep class com.facebook.react.modules.network.** { *; }\n\n# Hermes — referenced by JSI bridge during init\n-keep class com.facebook.hermes.** { *; }\n-dontwarn com.facebook.hermes.**\n\n# Kotlin metadata — required for reflective field/method access in some libs\n-keep class kotlin.Metadata { *; }\n-keepclassmembers class **$WhenMappings { <fields>; }\n-keepclassmembers class kotlin.coroutines.SafeContinuation { volatile <fields>; }\n\n# JSSE / SSL — keep our custom TrustManager wiring\n-keep class * implements javax.net.ssl.X509TrustManager { *; }\n-keep class * implements javax.net.ssl.HostnameVerifier { *; }"
+          }
+        }
+      ],
+      "expo-screen-orientation",
+      "expo-font",
+      [
+        "expo-location",
+        {
+          "isAndroidBackgroundLocationEnabled": false,
+          "isIosBackgroundLocationEnabled": false
+        }
+      ],
+      "./plugins/strip-push-entitlement",
+      "expo-notifications",
+      "expo-sharing",
+      "expo-localization"
+    ],
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "b3c7e72f-f01c-4110-8a30-a669b1d9bf34"
+      }
+    },
+    "owner": "ghenry22"
+  }
+}

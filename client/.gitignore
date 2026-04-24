@@ -1,0 +1,76 @@
+# Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
+
+# dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.keystore
+credentials.json
+
+# Metro
+.metro-health-check*
+
+# debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# Claude Code
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
+.mcp.json
+
+# macOS
+.DS_Store
+*.pem
+
+# local env files
+.env
+.env*.local
+
+# release script temp file
+.release-notes-tmp
+
+# saved plans
+plans/
+
+# test coverage
+coverage/
+
+# typescript
+*.tsbuildinfo
+
+# local module build output
+modules/*/android/build/
+modules/*/ios/build/
+
+# generated native folders
+/ios
+/android
+FEATURES.md
+
+# ruby / bundler
+vendor/
+Gemfile.lock
+
+# fastlane
+fastlane/.env
+fastlane/.api_key.json
+fastlane/.metadata_push
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/test_output
+play-store-key.json
