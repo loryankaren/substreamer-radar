@@ -1,0 +1,704 @@
+import { Ionicons } from '@expo/vector-icons';
+import { useIsFocused } from '@react-navigation/native';
+import { FlashList } from '@shopify/flash-list';
+import { useRouter } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { useTranslation } from 'react-i18next';
+
+import { AlbumCard } from '../components/AlbumCard';
+import { AnimatedNumber } from '../components/AnimatedNumber';
+import { DownloadedIcon } from '../components/DownloadedIcon';
+import { EmptyState } from '../components/EmptyState';
+import { GenreChipSection } from '../components/GenreChipSection';
+import { PlaylistCard } from '../components/PlaylistCard';
+import WaveformLogo from '../components/WaveformLogo';
+import { computeStreaks, dateKey } from '../hooks/usePlaybackAnalytics';
+import { useTheme } from '../hooks/useTheme';
+import type { AlbumID3, Playlist } from '../services/subsonicService';
+import { albumLibraryStore } from '../store/albumLibraryStore';
+import {
+  albumListsStore,
+  type AlbumListType,
+} from '../store/albumListsStore';
+import { completedScrobbleStore } from '../store/completedScrobbleStore';
+import { favoritesStore } from '../store/favoritesStore';
+import { pendingScrobbleStore } from '../store/pendingScrobbleStore';
+import { filterBarStore } from '../store/filterBarStore';
+import { layoutPreferencesStore } from '../store/layoutPreferencesStore';
+import { musicCacheStore } from '../store/musicCacheStore';
+import { albumPassesDownloadedFilter } from '../store/persistence/cachedItemHelpers';
+import { LIST_LENGTH_DISPLAY_CAP } from '../store/layoutPreferencesStore';
+import { offlineModeStore } from '../store/offlineModeStore';
+import { playlistLibraryStore } from '../store/playlistLibraryStore';
+import { searchStore } from '../store/searchStore';
+
+const CARD_WIDTH = 150;
+const CARD_GAP = 12;
+
+const SECTION_CONFIG: Record<
+  AlbumListType,
+  { titleKey: string; emptyMessageKey: string; refresh: () => Promise<void> }
+> = {
+  recentlyAdded: {
+    titleKey: 'recentlyAdded',
+    emptyMessageKey: 'recentlyAddedEmpty',
+    refresh: () => albumListsStore.getState().refreshRecentlyAdded(),
+  },
+  recentlyPlayed: {
+    titleKey: 'recentlyPlayed',
+    emptyMessageKey: 'recentlyPlayedEmpty',
+    refresh: () => albumListsStore.getState().refreshRecentlyPlayed(),
+  },
+  frequentlyPlayed: {
+    titleKey: 'frequentlyPlayed',
+    emptyMessageKey: 'frequentlyPlayedEmpty',
+    refresh: () => albumListsStore.getState().refreshFrequentlyPlayed(),
+  },
+  randomSelection: {
+    titleKey: 'randomSelection',
+    emptyMessageKey: 'randomSelectionEmpty',
+    refresh: () => albumListsStore.getState().refreshRandomSelection(),
+  },
+};
+
+function SectionPlaceholder({
+  message,
+  colors,
+}: {
+  message: string;
+  colors: ReturnType<typeof useTheme>['colors'];
+}) {
+  return (
+    <View style={styles.emptySection}>
+      <View style={styles.emptyCards}>
+        {[0, 1, 2].map((i) => (
+          <View key={i} style={[styles.emptyCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <View style={[styles.emptyCardImage, { backgroundColor: colors.inputBg }]}>
+              <WaveformLogo size={32} color={colors.primary + '40'} />
+            </View>
+            <View style={[styles.emptyCardLine, { backgroundColor: colors.border }]} />
+            <View style={[styles.emptyCardLineShort, { backgroundColor: colors.border }]} />
+          </View>
+        ))}
+      </View>
+      <View style={[styles.emptyOverlay, { backgroundColor: colors.background + '99' }]}>
+        <Ionicons name="musical-notes-outline" size={24} color={colors.primary} />
+        <Text style={[styles.emptyOverlayText, { color: colors.textSecondary }]}>
+          {message}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+function AlbumSection({
+  listType,
+  albums,
+  colors,
+  offlineMode,
+}: {
+  listType: AlbumListType;
+  albums: AlbumID3[];
+  colors: ReturnType<typeof useTheme>['colors'];
+  offlineMode: boolean;
+}) {
+  const { t } = useTranslation();
+  const router = useRouter();
+  const config = SECTION_CONFIG[listType];
+  const title = t(config.titleKey);
+  const renderItem = useCallback(
+    ({ item }: { item: AlbumID3 }) => (
+      <AlbumCard album={item} width={CARD_WIDTH} />
+    ),
+    []
+  );
+  const keyExtractor = useCallback((item: AlbumID3) => item.id, []);
+  const onRefresh = useCallback(() => {
+    config.refresh();
+  }, [listType]);
+  const onSeeMore = useCallback(() => {
+    router.push({ pathname: '/album-list', params: { type: listType } });
+  }, [listType, router]);
+  return (
+    <View style={styles.section}>
+      <View style={styles.sectionHeader}>
+        {offlineMode ? (
+          <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
+            {title}
+          </Text>
+        ) : (
+          <Pressable
+            onPress={onSeeMore}
+            style={({ pressed }) => [
+              { flex: 1 },
+              pressed && styles.iconButtonPressed,
+            ]}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={t('seeMoreAlbums', { section: title })}
+          >
+            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
+              {title}
+            </Text>
+          </Pressable>
+        )}
+        {!offlineMode && (
+          <View style={styles.sectionHeaderActions}>
+            <Pressable
+              onPress={onRefresh}
+              style={({ pressed }) => [
+                styles.iconButton,
+                pressed && styles.iconButtonPressed,
+              ]}
+              hitSlop={8}
+            >
+              <Ionicons
+                name="refresh"
+                size={22}
+                color={colors.textSecondary}
+              />
+            </Pressable>
+            <Pressable
+              onPress={onSeeMore}
+              style={({ pressed }) => [
+                styles.iconButton,
+                pressed && styles.iconButtonPressed,
+              ]}
+              hitSlop={8}
+            >
+              <Ionicons
+                name="chevron-forward"
+                size={24}
+                color={colors.textSecondary}
+              />
+            </Pressable>
+          </View>
+        )}
+      </View>
+      {albums.length === 0 ? (
+        <SectionPlaceholder message={t(config.emptyMessageKey)} colors={colors} />
+      ) : (
+        <FlashList
+          data={albums.slice(0, LIST_LENGTH_DISPLAY_CAP)}
+          renderItem={renderItem}
+          keyExtractor={keyExtractor}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.horizontalList}
+          ItemSeparatorComponent={() => <View style={{ width: CARD_GAP }} />}
+        />
+      )}
+    </View>
+  );
+}
+
+function DownloadedAlbumSection({
+  albums,
+  colors,
+}: {
+  albums: AlbumID3[];
+  colors: ReturnType<typeof useTheme>['colors'];
+}) {
+  const { t } = useTranslation();
+  const renderItem = useCallback(
+    ({ item }: { item: AlbumID3 }) => (
+      <AlbumCard album={item} width={CARD_WIDTH} />
+    ),
+    []
+  );
+  const keyExtractor = useCallback((item: AlbumID3) => item.id, []);
+
+  return (
+    <View style={styles.section}>
+      <Text style={[styles.sectionTitle, { color: colors.textPrimary, marginBottom: 16 }]}>
+        {t('downloadedAlbums')}
+      </Text>
+      {albums.length === 0 ? (
+        <SectionPlaceholder message={t('downloadAlbumsOffline')} colors={colors} />
+      ) : (
+        <FlashList
+          data={albums}
+          renderItem={renderItem}
+          keyExtractor={keyExtractor}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.horizontalList}
+          ItemSeparatorComponent={() => <View style={{ width: CARD_GAP }} />}
+        />
+      )}
+    </View>
+  );
+}
+
+function PlaylistSection({
+  playlists,
+  colors,
+}: {
+  playlists: Playlist[];
+  colors: ReturnType<typeof useTheme>['colors'];
+}) {
+  const { t } = useTranslation();
+  const renderItem = useCallback(
+    ({ item }: { item: Playlist }) => (
+      <PlaylistCard playlist={item} width={CARD_WIDTH} />
+    ),
+    []
+  );
+  const keyExtractor = useCallback((item: Playlist) => item.id, []);
+
+  return (
+    <View style={styles.section}>
+      <Text style={[styles.sectionTitle, { color: colors.textPrimary, marginBottom: 16 }]}>
+        {t('downloadedPlaylists')}
+      </Text>
+      {playlists.length === 0 ? (
+        <SectionPlaceholder message={t('downloadPlaylistsOffline')} colors={colors} />
+      ) : (
+        <FlashList
+          data={playlists}
+          renderItem={renderItem}
+          keyExtractor={keyExtractor}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.horizontalList}
+          ItemSeparatorComponent={() => <View style={{ width: CARD_GAP }} />}
+        />
+      )}
+    </View>
+  );
+}
+
+const SECTION_ORDER: AlbumListType[] = [
+  'recentlyAdded',
+  'recentlyPlayed',
+  'frequentlyPlayed',
+  'randomSelection',
+];
+
+function AnimatedStatIcon({
+  value,
+  iconBgColor,
+  children,
+}: {
+  value: number | string;
+  iconBgColor: string;
+  children: React.ReactNode;
+}) {
+  const scale = useSharedValue(1);
+  const isFirstRender = useRef(true);
+
+  useEffect(() => {
+    if (isFirstRender.current) {
+      isFirstRender.current = false;
+      return;
+    }
+    scale.value = withSequence(
+      withTiming(1.1, { duration: 300 }),
+      withSpring(1, { damping: 10, stiffness: 120 })
+    );
+  }, [value, scale]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
+
+  return (
+    <Animated.View style={[styles.statIcon, { backgroundColor: iconBgColor }, animatedStyle]}>
+      {children}
+    </Animated.View>
+  );
+}
+
+
+export function HomeScreen() {
+  const { colors } = useTheme();
+  const { t } = useTranslation();
+  const router = useRouter();
+  const isFocused = useIsFocused();
+  const headerHeight = searchStore((s) => s.headerHeight);
+
+  const recentlyAdded = albumListsStore((s) => s.recentlyAdded);
+  const recentlyPlayed = albumListsStore((s) => s.recentlyPlayed);
+  const frequentlyPlayed = albumListsStore((s) => s.frequentlyPlayed);
+  const randomSelection = albumListsStore((s) => s.randomSelection);
+
+  const genreCounts = completedScrobbleStore((s) => s.aggregates.genreCounts);
+  const totalPlays = completedScrobbleStore((s) => s.stats.totalPlays);
+  const totalSeconds = completedScrobbleStore((s) => s.stats.totalListeningSeconds);
+  const uniqueArtistCount = completedScrobbleStore(
+    (s) => Object.keys(s.stats.uniqueArtists).length
+  );
+  const dayCounts = completedScrobbleStore((s) => s.aggregates.dayCounts);
+  const pendingScrobbles = pendingScrobbleStore((s) => s.pendingScrobbles);
+  const listeningStats = useMemo(() => {
+    const dayKeys = new Set(Object.keys(dayCounts));
+    for (const s of pendingScrobbles) dayKeys.add(dateKey(s.time));
+    const { current: streak } = computeStreaks(Array.from(dayKeys));
+    return { total: totalPlays, totalSeconds, artists: uniqueArtistCount, streak };
+  }, [totalPlays, totalSeconds, uniqueArtistCount, dayCounts, pendingScrobbles]);
+
+  useEffect(() => {
+    if (!isFocused) return;
+    const store = filterBarStore.getState();
+    store.setLayoutToggle(null);
+    store.setDownloadButtonConfig(null);
+    store.setHideDownloaded(false);
+    store.setHideFavorites(false);
+  }, [isFocused]);
+
+  const offlineMode = offlineModeStore((s) => s.offlineMode);
+  const downloadedOnly = filterBarStore((s) => s.downloadedOnly);
+  const favoritesOnly = filterBarStore((s) => s.favoritesOnly);
+  const cachedItems = musicCacheStore((s) => s.cachedItems);
+  const starredAlbums = favoritesStore((s) => s.albums);
+  const includePartial = layoutPreferencesStore((s) => s.includePartialInDownloadedFilter);
+
+  const allLibraryAlbums = albumLibraryStore((s) => s.albums);
+  const allPlaylists = playlistLibraryStore((s) => s.playlists);
+
+  const allSections: Record<AlbumListType, AlbumID3[]> = useMemo(
+    () => ({
+      recentlyAdded,
+      recentlyPlayed,
+      frequentlyPlayed,
+      randomSelection,
+    }),
+    [recentlyAdded, recentlyPlayed, frequentlyPlayed, randomSelection],
+  );
+
+  const filteredSections = useMemo(() => {
+    if (!downloadedOnly && !favoritesOnly) return allSections;
+
+    const starredIds = favoritesOnly
+      ? new Set(starredAlbums.map((a) => a.id))
+      : null;
+
+    const result: Record<string, AlbumID3[]> = {};
+    for (const key of SECTION_ORDER) {
+      result[key] = allSections[key].filter((album) => {
+        if (downloadedOnly && !albumPassesDownloadedFilter(album, cachedItems, includePartial)) {
+          return false;
+        }
+        if (starredIds && !starredIds.has(album.id)) return false;
+        return true;
+      });
+    }
+    return result as Record<AlbumListType, AlbumID3[]>;
+  }, [allSections, downloadedOnly, favoritesOnly, cachedItems, starredAlbums, includePartial]);
+
+  const hasAnyFilters = downloadedOnly || favoritesOnly;
+
+  const downloadedAlbums = useMemo(() => {
+    if (!downloadedOnly) return [];
+    return allLibraryAlbums.filter((a) => albumPassesDownloadedFilter(a, cachedItems, includePartial));
+  }, [downloadedOnly, allLibraryAlbums, cachedItems, includePartial]);
+
+  const downloadedPlaylists = useMemo(() => {
+    if (!downloadedOnly) return [];
+    // Playlists don't have a "partial" state — they download atomically.
+    return allPlaylists.filter((p) => p.id in cachedItems);
+  }, [downloadedOnly, allPlaylists, cachedItems]);
+
+  const offlineEmpty = useMemo(() => {
+    if (!downloadedOnly) return false;
+    if (downloadedAlbums.length > 0 || downloadedPlaylists.length > 0) return false;
+    return SECTION_ORDER.every((key) => filteredSections[key].length === 0);
+  }, [downloadedOnly, downloadedAlbums, downloadedPlaylists, filteredSections]);
+
+  return (
+    <View style={styles.container}>
+      {offlineEmpty ? (
+        <EmptyState
+          icon="cloud-offline-outline"
+          title={t('noDownloadedMusic')}
+        >
+          <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>
+            {t('noDownloadedMusicHintBefore')}{' '}
+            <DownloadedIcon size={15} circleColor={colors.primary} arrowColor="#fff" />
+            {' '}{t('noDownloadedMusicHintAfter')}
+          </Text>
+        </EmptyState>
+      ) : (
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={[styles.scrollContent, { paddingTop: headerHeight + 16 }]}
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Pressable
+                onPress={() => router.push('/my-listening')}
+                style={({ pressed }) => [
+                  { flex: 1 },
+                  pressed && styles.iconButtonPressed,
+                ]}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={t('viewListeningHistory')}
+              >
+                <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
+                  {t('myListening')}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => router.push('/my-listening')}
+                style={({ pressed }) => [
+                  styles.iconButton,
+                  pressed && styles.iconButtonPressed,
+                ]}
+                hitSlop={8}
+              >
+                <Ionicons name="chevron-forward" size={24} color={colors.textSecondary} />
+              </Pressable>
+            </View>
+            <Pressable
+              onPress={() => router.push('/my-listening')}
+              style={({ pressed }) => [
+                styles.listeningCard,
+                { backgroundColor: colors.card + 'B3' },
+                pressed && styles.listeningCardPressed,
+              ]}
+            >
+              {listeningStats.total > 0 ? (
+                <View style={styles.statsRow}>
+                  <View style={styles.statBlock}>
+                    <AnimatedStatIcon value={listeningStats.total} iconBgColor={colors.primary + '18'}>
+                      <Ionicons name="musical-notes" size={20} color={colors.primary} />
+                    </AnimatedStatIcon>
+                    <AnimatedNumber
+                      value={listeningStats.total}
+                      style={[styles.statValue, { color: colors.textPrimary }]}
+                    />
+                    <Text style={[styles.statLabel, { color: colors.textSecondary }]}>
+                      {t('plays')}
+                    </Text>
+                  </View>
+                  <View style={[styles.statDivider, { backgroundColor: colors.border }]} />
+                  <View style={styles.statBlock}>
+                    <AnimatedStatIcon value={listeningStats.totalSeconds} iconBgColor={colors.primary + '18'}>
+                      <Ionicons name="time" size={20} color={colors.primary} />
+                    </AnimatedStatIcon>
+                    <AnimatedNumber
+                      value={listeningStats.totalSeconds}
+                      format="duration"
+                      style={[styles.statValue, { color: colors.textPrimary }]}
+                    />
+                    <Text style={[styles.statLabel, { color: colors.textSecondary }]}>
+                      {t('listening')}
+                    </Text>
+                  </View>
+                  <View style={[styles.statDivider, { backgroundColor: colors.border }]} />
+                  <View style={styles.statBlock}>
+                    <AnimatedStatIcon value={listeningStats.artists} iconBgColor={colors.primary + '18'}>
+                      <Ionicons name="people" size={20} color={colors.primary} />
+                    </AnimatedStatIcon>
+                    <AnimatedNumber
+                      value={listeningStats.artists}
+                      style={[styles.statValue, { color: colors.textPrimary }]}
+                    />
+                    <Text style={[styles.statLabel, { color: colors.textSecondary }]}>
+                      {t('artistsLabel')}
+                    </Text>
+                  </View>
+                  <View style={[styles.statDivider, { backgroundColor: colors.border }]} />
+                  <View style={styles.statBlock}>
+                    <AnimatedStatIcon value={listeningStats.streak} iconBgColor={colors.primary + '18'}>
+                      <Ionicons name="flame" size={20} color={colors.primary} />
+                    </AnimatedStatIcon>
+                    <AnimatedNumber
+                      value={listeningStats.streak}
+                      style={[styles.statValue, { color: colors.textPrimary }]}
+                      suffix="d"
+                    />
+                    <Text style={[styles.statLabel, { color: colors.textSecondary }]}>
+                      {t('streak')}
+                    </Text>
+                  </View>
+                </View>
+              ) : (
+                <View style={styles.statsEmpty}>
+                  <Ionicons name="analytics-outline" size={24} color={colors.primary} />
+                  <Text style={[styles.statsEmptyText, { color: colors.textSecondary }]}>
+                    {t('listenToSeeStats')}
+                  </Text>
+                </View>
+              )}
+            </Pressable>
+          </View>
+          <GenreChipSection genreCounts={genreCounts} colors={colors} />
+          {downloadedOnly && (
+            <>
+              <DownloadedAlbumSection albums={downloadedAlbums} colors={colors} />
+              <PlaylistSection playlists={downloadedPlaylists} colors={colors} />
+            </>
+          )}
+          {SECTION_ORDER.map((key) => {
+            if (offlineMode && key === 'randomSelection') return null;
+            const sectionAlbums = filteredSections[key];
+            if (hasAnyFilters && sectionAlbums.length === 0) return null;
+            return (
+              <AlbumSection
+                key={key}
+                listType={key}
+                albums={sectionAlbums}
+                colors={colors}
+                offlineMode={offlineMode}
+              />
+            );
+          })}
+        </ScrollView>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  scroll: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingBottom: 16,
+    paddingHorizontal: 16,
+  },
+  section: {
+    marginBottom: 24,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  sectionTitle: {
+    fontSize: 24,
+    fontWeight: '700',
+  },
+  sectionHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  iconButton: {
+    padding: 4,
+  },
+  iconButtonPressed: {
+    opacity: 0.6,
+  },
+  emptySubtitle: {
+    fontSize: 16,
+    textAlign: 'center',
+  },
+  emptySection: {
+    position: 'relative' as const,
+    overflow: 'hidden' as const,
+  },
+  emptyCards: {
+    flexDirection: 'row' as const,
+    gap: CARD_GAP,
+  },
+  emptyCard: {
+    width: CARD_WIDTH,
+    borderRadius: 12,
+    padding: 8,
+    borderWidth: 1,
+  },
+  emptyCardImage: {
+    width: CARD_WIDTH - 16,
+    height: CARD_WIDTH - 16,
+    borderRadius: 8,
+    justifyContent: 'center' as const,
+    alignItems: 'center' as const,
+  },
+  emptyCardLine: {
+    height: 10,
+    borderRadius: 5,
+    marginTop: 8,
+  },
+  emptyCardLineShort: {
+    height: 8,
+    borderRadius: 4,
+    marginTop: 4,
+    width: '60%' as const,
+  },
+  emptyOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'center' as const,
+    alignItems: 'center' as const,
+    gap: 8,
+    borderRadius: 12,
+  },
+  emptyOverlayText: {
+    fontSize: 14,
+    fontWeight: '500' as const,
+    textAlign: 'center' as const,
+    paddingHorizontal: 24,
+  },
+  horizontalList: {
+    paddingRight: 16,
+  },
+  listeningCard: {
+    borderRadius: 12,
+    paddingVertical: 16,
+    paddingHorizontal: 2,
+  },
+  listeningCardPressed: {
+    opacity: 0.7,
+  },
+  statsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  statBlock: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 8,
+  },
+  statIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  statValue: {
+    fontSize: 20,
+    fontWeight: '700',
+  },
+  statLabel: {
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  statDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 48,
+    opacity: 0.6,
+  },
+  statsEmpty: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 4,
+  },
+  statsEmptyText: {
+    fontSize: 14,
+    fontWeight: '500',
+    flex: 1,
+  },
+});

@@ -1,0 +1,33 @@
+diff --git a/node_modules/jest-expo/src/preset/setup.js b/node_modules/jest-expo/src/preset/setup.js
+index 601b547..d521a90 100644
+--- a/node_modules/jest-expo/src/preset/setup.js
++++ b/node_modules/jest-expo/src/preset/setup.js
+@@ -212,7 +212,16 @@ function attemptLookup(moduleName) {
+   }
+ 
+   let modulePath = null;
+-  for (let dir = filePath.fileName; path.dirname(dir) !== dir; dir = path.dirname(dir)) {
++  let startDir = filePath.fileName;
++  try {
++    if (fs.existsSync(startDir) && fs.statSync(startDir).isFile()) {
++      startDir = path.dirname(startDir);
++    }
++  } catch {
++    // ignore
++  }
++
++  for (let dir = startDir; path.dirname(dir) !== dir; dir = path.dirname(dir)) {
+     const file = path.resolve(dir, 'package.json');
+     if (fs.existsSync(file)) {
+       modulePath = file;
+@@ -220,6 +229,10 @@ function attemptLookup(moduleName) {
+     }
+   }
+ 
++  if (!modulePath) {
++    return null;
++  }
++
+   const moduleMockPath = path.join(modulePath, '..', 'mocks', moduleName);
+   try {
+     const mockedPackageNativeModule = jest.requireActual(moduleMockPath);
